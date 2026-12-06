@@ -1,0 +1,60 @@
+workflows:
+  ios-volt-external:
+    name: Build VOLT External iOS IPA
+    max_build_duration: 30
+    instance_type: mac_mini_m2
+    environment:
+      node: latest
+      xcode: latest
+    scripts:
+      - name: Initialize Capacitor project and sync VOLT HTML
+        script: |
+          npm init -y
+          npm install --no-save @capacitor/core@6.0.0 @capacitor/cli@6.0.0 @capacitor/ios@6.0.0
+          mkdir -p www
+
+          if [ -f "volt_executor_roblox_v2.html" ]; then
+            cp volt_executor_roblox_v2.html www/index.html
+          elif [ -f "www/index.html" ]; then
+            echo "Using existing www/index.html"
+          else
+            FOUND_HTML=$(find . -maxdepth 3 -name "*.html" ! -path "./node_modules/*" ! -path "./ios/*" | head -n 1)
+            if [ -n "$FOUND_HTML" ]; then
+              cp "$FOUND_HTML" www/index.html
+            else
+              echo "Error: no HTML file found in repository"
+              exit 1
+            fi
+          fi
+
+          cat << 'EOF' > capacitor.config.json
+          {
+            "appId": "com.volt.externalui",
+            "appName": "VOLT External",
+            "webDir": "www",
+            "server": {
+              "cleartext": true,
+              "allowNavigation": ["127.0.0.1", "localhost", "10.7.0.1"]
+            }
+          }
+          EOF
+          npx cap add ios
+          npx cap sync ios
+      - name: Allow local HTTP loopback in Info.plist
+        script: |
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" ios/App/App/Info.plist || true
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" ios/App/App/Info.plist || true
+      - name: Build unsigned IPA
+        script: |
+          xcodebuild -workspace ios/App/App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -archivePath $CM_BUILD_DIR/VoltExternal.xcarchive \
+            archive CODE_SIGNING_ALLOWED=NO
+
+          mkdir -p $CM_BUILD_DIR/Payload
+          cp -r $CM_BUILD_DIR/VoltExternal.xcarchive/Products/Applications/App.app $CM_BUILD_DIR/Payload/
+          cd $CM_BUILD_DIR && zip -r VoltExternal.ipa Payload
+    artifacts:
+      - $CM_BUILD_DIR/VoltExternal.ipa
