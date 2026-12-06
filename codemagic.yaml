@@ -9,6 +9,7 @@ workflows:
     scripts:
       - name: Initialize Capacitor project and sync VOLT HTML
         script: |
+          set -e
           npm init -y
           npm install --no-save @capacitor/core@6.0.0 @capacitor/cli@6.0.0 @capacitor/ios@6.0.0
 
@@ -33,19 +34,31 @@ workflows:
           npx cap sync ios
       - name: Allow local HTTP loopback in Info.plist
         script: |
+          set -e
           /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" ios/App/App/Info.plist || true
           /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" ios/App/App/Info.plist || true
       - name: Build unsigned IPA
         script: |
+          set -e
           xcodebuild -workspace ios/App/App.xcworkspace \
             -scheme App \
             -configuration Release \
             -sdk iphoneos \
-            -archivePath $CM_BUILD_DIR/VoltExternal.xcarchive \
+            -archivePath "$CM_BUILD_DIR/VoltExternal.xcarchive" \
             archive CODE_SIGNING_ALLOWED=NO
 
-          mkdir -p $CM_BUILD_DIR/Payload
-          cp -r $CM_BUILD_DIR/VoltExternal.xcarchive/Products/Applications/App.app $CM_BUILD_DIR/Payload/
-          cd $CM_BUILD_DIR && zip -r VoltExternal.ipa Payload
+          APP_PATH=$(find "$CM_BUILD_DIR/VoltExternal.xcarchive/Products/Applications" -maxdepth 1 -name "*.app" | head -n 1)
+          if [ -z "$APP_PATH" ]; then
+            echo "Error: no se encontró ningún archivo .app dentro del archive"
+            exit 1
+          fi
+
+          rm -rf "$CM_BUILD_DIR/Payload"
+          mkdir -p "$CM_BUILD_DIR/Payload"
+          cp -R "$APP_PATH" "$CM_BUILD_DIR/Payload/"
+
+          cd "$CM_BUILD_DIR"
+          rm -f VoltExternal.ipa
+          zip -qry VoltExternal.ipa Payload
     artifacts:
       - $CM_BUILD_DIR/VoltExternal.ipa
