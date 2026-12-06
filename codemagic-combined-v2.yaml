@@ -1,0 +1,1104 @@
+workflows:
+  ios-volt-external:
+    name: Build VOLT External iOS IPA
+    max_build_duration: 30
+    instance_type: mac_mini_m2
+    environment:
+      node: latest
+      xcode: latest
+    scripts:
+      - name: Initialize Capacitor project and sync VOLT HTML
+        script: |
+          npm init -y
+          npm install --no-save @capacitor/core@6.0.0 @capacitor/cli@6.0.0 @capacitor/ios@6.0.0
+          mkdir -p www
+
+          if [ -f "volt_executor_roblox_v2.html" ]; then
+            cp volt_executor_roblox_v2.html www/index.html
+          elif [ -f "www/index.html" ]; then
+            echo "Using existing www/index.html"
+          else
+            FOUND_HTML=$(find . -maxdepth 3 -name "*.html" ! -path "./node_modules/*" ! -path "./ios/*" | head -n 1)
+            if [ -n "$FOUND_HTML" ]; then
+              cp "$FOUND_HTML" www/index.html
+            else
+              cat << 'HTML_EOF' > www/index.html
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>VOLT External Executor UI &mdash; v2</title>
+  <style>
+    :root {
+      --bg-void: #07050d;
+      --bg-panel: #0e0a19;
+      --bg-card: #151026;
+      --bg-input: #090613;
+      --border-dim: rgba(155, 92, 255, 0.25);
+      --border-glow: rgba(168, 85, 247, 0.72);
+      --accent: #9333ea;
+      --accent-bright: #c084fc;
+      --text-main: #f3e8ff;
+      --text-muted: #9e8ec2;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --err: #ef4444;
+      --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100dvh;
+      background: radial-gradient(circle at 20% 10%, #1d0c38 0%, var(--bg-void) 60%);
+      color: var(--text-main);
+      font-family: var(--font-ui);
+    }
+
+    body {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 8px;
+    }
+
+    .window {
+      width: 100%;
+      max-width: 1220px;
+      height: calc(100dvh - 16px);
+      min-height: 600px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-glow);
+      border-radius: 14px;
+      box-shadow: 0 0 36px rgba(147, 51, 234, 0.28);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .titlebar {
+      height: 42px;
+      background: #090612;
+      border-bottom: 1px solid var(--border-dim);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 14px;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    .traffic { display: flex; gap: 7px; align-items: center; }
+    .dot { width: 11px; height: 11px; border-radius: 50%; display: inline-block; }
+    .dot.r { background: #ff5f56; }
+    .dot.y { background: #ffbd2e; }
+    .dot.g { background: #27c93f; }
+
+    .win-title { font-size: 13px; color: var(--text-muted); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .link-pill {
+      font-size: 11px;
+      font-family: var(--font-mono);
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border-dim);
+      background: var(--bg-card);
+      color: var(--text-muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .link-pill.ready { color: var(--warn); border-color: rgba(245, 158, 11, 0.5); }
+    .link-pill.connected { color: var(--ok); border-color: rgba(34, 197, 94, 0.5); }
+    .link-pill .led { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+
+    .workspace {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 185px 1fr 255px;
+      min-height: 0;
+    }
+
+    .sidebar {
+      background: #0b0716;
+      border-right: 1px solid var(--border-dim);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 12px 10px;
+      gap: 12px;
+      overflow-y: auto;
+    }
+
+    .brand {
+      font-size: 24px;
+      font-weight: 900;
+      font-style: italic;
+      letter-spacing: 1px;
+      text-align: center;
+      background: linear-gradient(90deg, #a855f7, #ec4899, #38bdf8);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      margin-bottom: 12px;
+    }
+
+    .nav-btn {
+      width: 100%;
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text-muted);
+      padding: 10px 11px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      text-align: left;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 5px;
+      touch-action: manipulation;
+    }
+    .nav-btn:hover { background: rgba(147, 51, 234, 0.14); color: var(--text-main); }
+    .nav-btn.active {
+      background: rgba(147, 51, 234, 0.24);
+      border-color: var(--border-glow);
+      color: #fff;
+    }
+
+    .status-box {
+      background: var(--bg-card);
+      border: 1px solid var(--border-dim);
+      border-radius: 10px;
+      padding: 10px;
+      font-size: 11px;
+    }
+    .status-box h4 { margin: 0 0 8px; font-size: 12px; color: var(--accent-bright); }
+    .st-row { display: flex; justify-content: space-between; margin-bottom: 5px; gap: 6px; }
+    .st-val.ok { color: var(--ok); font-weight: 700; }
+    .st-val.warn { color: var(--warn); font-weight: 700; }
+    .st-val.off { color: var(--err); font-weight: 700; }
+
+    .center {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      padding: 10px;
+      gap: 10px;
+    }
+
+    .view { display: none; flex-direction: column; flex: 1; min-height: 0; gap: 10px; }
+    .view.active { display: flex; }
+
+    .tabs-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+      flex-shrink: 0;
+    }
+    .tab {
+      background: var(--bg-card);
+      border: 1px solid var(--border-dim);
+      color: var(--text-muted);
+      padding: 7px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      white-space: nowrap;
+      touch-action: manipulation;
+    }
+    .tab.active {
+      border-color: var(--border-glow);
+      color: #fff;
+      background: rgba(147, 51, 234, 0.26);
+    }
+    .tab .x { opacity: 0.75; font-weight: bold; padding: 0 2px; }
+    .tab .x:hover { opacity: 1; color: var(--err); }
+
+    .icon-btn {
+      background: var(--bg-card);
+      border: 1px solid var(--border-dim);
+      color: var(--text-main);
+      border-radius: 8px;
+      padding: 7px 11px;
+      font-size: 12px;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .icon-btn:hover { border-color: var(--border-glow); }
+
+    .editor-wrap {
+      flex: 1.25;
+      min-height: 170px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-dim);
+      border-radius: 10px;
+      display: flex;
+      overflow: hidden;
+    }
+    .lines {
+      width: 44px;
+      background: #080510;
+      color: #5c4e7e;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      line-height: 1.5;
+      padding: 10px 6px 10px 2px;
+      text-align: right;
+      user-select: none;
+      border-right: 1px solid rgba(155, 92, 255, 0.14);
+      overflow: hidden;
+    }
+    textarea.code {
+      flex: 1;
+      background: transparent;
+      color: #efe2ff;
+      border: 0;
+      outline: none;
+      resize: none;
+      padding: 10px 12px;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      line-height: 1.5;
+      white-space: pre;
+      overflow: auto;
+    }
+
+    .console-wrap {
+      flex: 0.85;
+      min-height: 125px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-dim);
+      border-radius: 10px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .console-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 6px 10px;
+      background: #0c0817;
+      border-bottom: 1px solid var(--border-dim);
+      font-size: 12px;
+    }
+    .console-logs {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px 10px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    .log-line { margin-bottom: 3px; word-break: break-word; }
+    .log-ts { color: #6d5d93; margin-right: 6px; }
+    .log-info { color: #d8b4fe; }
+    .log-ok { color: var(--ok); }
+    .log-warn { color: var(--warn); }
+    .log-err { color: var(--err); }
+
+    .cmd-row {
+      display: flex;
+      align-items: center;
+      border-top: 1px solid var(--border-dim);
+      background: #090612;
+      padding: 5px 8px;
+      gap: 6px;
+    }
+    .cmd-row span { color: var(--accent-bright); font-family: var(--font-mono); font-weight: bold; }
+    .cmd-row input {
+      flex: 1;
+      background: transparent;
+      border: 0;
+      color: #fff;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      outline: none;
+    }
+
+    .right-panel {
+      background: #0b0716;
+      border-left: 1px solid var(--border-dim);
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overflow-y: auto;
+    }
+
+    .panel-title { font-size: 13px; font-weight: 700; color: var(--text-main); margin: 0 0 6px; }
+    .lbl { font-size: 11px; color: var(--text-muted); display: block; margin-bottom: 4px; }
+    .muted-p { margin: 0; font-size: 12px; color: var(--text-muted); line-height: 1.5; }
+
+    .search-input, .cfg-input, .cfg-select {
+      width: 100%;
+      background: var(--bg-input);
+      border: 1px solid var(--border-dim);
+      color: #fff;
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 12px;
+      outline: none;
+    }
+    .search-input:focus, .cfg-input:focus, .cfg-select:focus { border-color: var(--border-glow); }
+
+    .hub-list { display: flex; flex-direction: column; gap: 6px; flex: 1; overflow-y: auto; }
+    .hub-item {
+      background: var(--bg-card);
+      border: 1px solid var(--border-dim);
+      border-radius: 8px;
+      padding: 8px 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .hub-name { font-size: 12px; font-weight: 600; }
+    .hub-sub { font-size: 10px; color: var(--text-muted); }
+    .badge {
+      font-size: 10px;
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: rgba(168, 85, 247, 0.22);
+      color: var(--accent-bright);
+    }
+    .load-btn {
+      background: rgba(147, 51, 234, 0.18);
+      border: 1px solid var(--border-glow);
+      color: var(--accent-bright);
+      border-radius: 6px;
+      padding: 6px 9px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      flex-shrink: 0;
+      touch-action: manipulation;
+    }
+
+    .actions { display: flex; flex-direction: column; gap: 7px; flex-shrink: 0; }
+    .btn-exec {
+      background: linear-gradient(90deg, #7e22ce, #9333ea);
+      border: 1px solid var(--accent-bright);
+      color: #fff;
+      padding: 11px;
+      border-radius: 9px;
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .btn-inject {
+      background: linear-gradient(90deg, #581c87, #7e22ce);
+      border: 1px solid rgba(192, 132, 252, 0.75);
+      color: #fff;
+      padding: 10px;
+      border-radius: 9px;
+      font-weight: 700;
+      font-size: 12px;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .btn-sec {
+      background: var(--bg-card);
+      border: 1px solid var(--border-dim);
+      color: var(--text-main);
+      padding: 9px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .btn-sec:hover { border-color: var(--border-glow); }
+
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-dim);
+      border-radius: 10px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .row-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+    pre.lua-box {
+      margin: 0;
+      background: var(--bg-input);
+      border: 1px solid var(--border-dim);
+      border-radius: 8px;
+      padding: 10px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: #d8b4fe;
+      overflow-x: auto;
+      max-height: 190px;
+    }
+
+    @media (max-width: 900px) {
+      .window { height: auto; min-height: calc(100dvh - 16px); }
+      .workspace { grid-template-columns: 150px 1fr; }
+      .right-panel { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--border-dim); max-height: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="window">
+    <div class="titlebar">
+      <div class="traffic">
+        <span class="dot r"></span>
+        <span class="dot y"></span>
+        <span class="dot g"></span>
+      </div>
+      <div class="win-title">VOLT External Executor UI &mdash; Roblox Ready</div>
+      <div id="connPill" class="link-pill">
+        <span class="led"></span>
+        <span id="connPillText">Not Injected</span>
+      </div>
+    </div>
+
+    <div class="workspace">
+      <aside class="sidebar">
+        <div>
+          <div class="brand">VOLT</div>
+          <button type="button" class="nav-btn active" data-view="executor">&#9889; Executor</button>
+          <button type="button" class="nav-btn" data-view="network">&#127760; Network (VPN)</button>
+          <button type="button" class="nav-btn" data-view="receptor">&#129513; Lua Receptor</button>
+          <button type="button" class="nav-btn" data-view="about">&#8505;&#65039; About</button>
+        </div>
+
+        <div class="status-box">
+          <h4>Status</h4>
+          <div class="st-row"><span>Inject:</span><span id="stInject" class="st-val off">Not Ready</span></div>
+          <div class="st-row"><span>Link:</span><span id="stLink" class="st-val off">Offline</span></div>
+          <div class="st-row"><span>Target:</span><span id="stEnd">127.0.0.1:9000</span></div>
+          <div class="st-row"><span>Mode:</span><span>Execute Only</span></div>
+        </div>
+      </aside>
+
+      <main class="center">
+        <section id="view-executor" class="view active">
+          <div class="tabs-bar" id="tabsBar">
+            <button type="button" class="icon-btn" id="addTabBtn" title="Nueva pesta&ntilde;a">+</button>
+          </div>
+
+          <div class="editor-wrap">
+            <div class="lines" id="lineNumbers">1</div>
+            <textarea id="codeEditor" class="code" spellcheck="false"></textarea>
+          </div>
+
+          <div class="console-wrap">
+            <div class="console-top">
+              <span>Console</span>
+              <button type="button" class="icon-btn" id="clearConsoleBtn">Clear</button>
+            </div>
+            <div class="console-logs" id="consoleLogs"></div>
+            <form class="cmd-row" id="cmdForm">
+              <span>&gt;</span>
+              <input id="cmdInput" type="text" placeholder="Comando: help, inject, status, clear..." />
+            </form>
+          </div>
+        </section>
+
+        <section id="view-network" class="view">
+          <div class="card">
+            <h3 class="panel-title">Conexi&oacute;n Externa a Roblox (LocalDevVPN / Loopback)</h3>
+            <div class="grid-2">
+              <div>
+                <label class="lbl" for="netHost">Host / IP Local</label>
+                <input id="netHost" class="cfg-input" value="127.0.0.1" />
+              </div>
+              <div>
+                <label class="lbl" for="netPort">Puerto</label>
+                <input id="netPort" class="cfg-input" value="9000" />
+              </div>
+            </div>
+            <div class="grid-2">
+              <div>
+                <label class="lbl" for="netProto">Protocolo</label>
+                <select id="netProto" class="cfg-select">
+                  <option value="http">HTTP POST (http://.../exec)</option>
+                  <option value="ws">WebSocket (ws://)</option>
+                </select>
+              </div>
+              <div>
+                <label class="lbl" for="netChannel">Canal</label>
+                <input id="netChannel" class="cfg-input" value="volt-main" />
+              </div>
+            </div>
+            <div class="row-btns">
+              <button type="button" class="btn-inject" id="netInjectBtn">&#9889; Inject &amp; Prepare Link</button>
+              <button type="button" class="btn-sec" id="disconnectBtn">Reset Link</button>
+            </div>
+          </div>
+        </section>
+
+        <section id="view-receptor" class="view">
+          <div class="card">
+            <h3 class="panel-title">Receptor Lua para Roblox</h3>
+            <p class="muted-p">Pega y corre este receptor dentro de tu executor en Roblox para recibir los scripts que env&iacute;es al pulsar <strong>Execute</strong>.</p>
+            <pre class="lua-box" id="luaReceptorCode"></pre>
+            <div class="row-btns">
+              <button type="button" class="btn-exec" id="copyReceptorBtn">Copiar Receptor Lua</button>
+              <button type="button" class="btn-sec" id="loadReceptorToEditorBtn">Cargar en Editor</button>
+            </div>
+          </div>
+        </section>
+
+        <section id="view-about" class="view">
+          <div class="card">
+            <h3 class="panel-title">VOLT External Executor UI</h3>
+            <p class="muted-p">Usa <strong>Inject</strong> para dejar el enlace y el receptor listos, y <strong>Execute</strong> para enviar tu script a Roblox solo cuando t&uacute; lo decidas.</p>
+          </div>
+        </section>
+      </main>
+
+      <aside class="right-panel">
+        <div>
+          <h3 class="panel-title">Script Hub (Cargar al Editor)</h3>
+          <input id="hubSearch" class="search-input" placeholder="Buscar scripts..." />
+        </div>
+        <div class="hub-list" id="hubList"></div>
+
+        <div class="actions">
+          <button type="button" class="btn-inject" id="injectBtn">&#9889; Inject</button>
+          <button type="button" class="btn-exec" id="executeBtn">&#9654; Execute</button>
+          <button type="button" class="btn-sec" id="execClipBtn">&#128203; Execute Clipboard</button>
+          <button type="button" class="btn-sec" id="openFileBtn">&#128194; Open File (.lua/.txt)</button>
+          <input type="file" id="fileInput" accept=".lua,.txt,.json" hidden />
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const STORAGE_KEY = "volt_external_roblox_v2";
+
+      const defaultState = {
+        tabs: [
+          {
+            id: "t1",
+            title: "Script 1",
+            code: `-- VOLT External Executor
+-- Pulsa Inject para preparar el enlace y Execute para enviar a Roblox
+print("VOLT External -> Roblox ready")`
+          }
+        ],
+        activeTabId: "t1",
+        net: { host: "127.0.0.1", port: "9000", proto: "http", channel: "volt-main" }
+      };
+
+      const hubScripts = [
+        { name: "Infinite Yield", author: "EdgeIY", tag: "Popular", code: `loadstring(game:HttpGet("https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source"))()` },
+        { name: "Dex Explorer", author: "Dex", tag: "Featured", code: `-- Dex Explorer
+print("Dex loaded via Execute")` },
+        { name: "Remote Spy", author: "Dark", tag: "Featured", code: `-- Remote Spy
+print("Remote Spy loaded via Execute")` }
+      ];
+
+      let memoryState = {
+        tabs: defaultState.tabs.map((t) => ({ ...t })),
+        activeTabId: defaultState.activeTabId,
+        net: { ...defaultState.net }
+      };
+
+      function loadState() {
+        try {
+          if (!window.localStorage) return memoryState;
+          const raw = window.localStorage.getItem(STORAGE_KEY);
+          if (!raw) return memoryState;
+          const parsed = JSON.parse(raw);
+          return {
+            tabs: Array.isArray(parsed.tabs) && parsed.tabs.length ? parsed.tabs : memoryState.tabs,
+            activeTabId: parsed.activeTabId || memoryState.activeTabId,
+            net: { ...memoryState.net, ...(parsed.net || {}) }
+          };
+        } catch (_) {
+          return memoryState;
+        }
+      }
+
+      function saveState() {
+        memoryState = {
+          tabs: state.tabs.map((t) => ({ ...t })),
+          activeTabId: state.activeTabId,
+          net: { ...state.net }
+        };
+        try {
+          if (window.localStorage) {
+            window.localStorage.setItem(STORAGE_KEY, JSON.stringify(memoryState));
+          }
+        } catch (_) {}
+      }
+
+      let state = loadState();
+      let ws = null;
+      let injectedReady = false;
+      let bridgeOnline = false;
+
+      const $ = (id) => document.getElementById(id);
+
+      function escapeHtml(s) {
+        return String(s).replace(/[&<>"']/g, (c) => ({
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          '"': "&quot;",
+          "'": "&#39;"
+        }[c]));
+      }
+
+      function log(msg, type = "info") {
+        const box = $("consoleLogs");
+        if (!box) return;
+        const now = new Date().toTimeString().slice(0, 8);
+        const line = document.createElement("div");
+        line.className = "log-line";
+        line.innerHTML = `<span class="log-ts">[${now}]</span><span class="log-${type}">${escapeHtml(msg)}</span>`;
+        box.appendChild(line);
+        box.scrollTop = box.scrollHeight;
+      }
+
+      function syncStatusUI() {
+        const pill = $("connPill");
+        const pillText = $("connPillText");
+        const stInject = $("stInject");
+        const stLink = $("stLink");
+        const stEnd = $("stEnd");
+
+        stEnd.textContent = `${state.net.host}:${state.net.port}`;
+
+        if (injectedReady && bridgeOnline) {
+          pill.className = "link-pill connected";
+          pillText.textContent = `Injected (${state.net.proto.toUpperCase()})`;
+          stInject.textContent = "Ready";
+          stInject.className = "st-val ok";
+          stLink.textContent = "Online";
+          stLink.className = "st-val ok";
+        } else if (injectedReady) {
+          pill.className = "link-pill ready";
+          pillText.textContent = "Injected (Standby)";
+          stInject.textContent = "Ready";
+          stInject.className = "st-val ok";
+          stLink.textContent = "Standby";
+          stLink.className = "st-val warn";
+        } else {
+          pill.className = "link-pill";
+          pillText.textContent = "Not Injected";
+          stInject.textContent = "Not Ready";
+          stInject.className = "st-val off";
+          stLink.textContent = "Offline";
+          stLink.className = "st-val off";
+        }
+      }
+
+      function getActiveTab() {
+        return state.tabs.find((t) => t.id === state.activeTabId) || state.tabs[0];
+      }
+
+      function renderTabs() {
+        const bar = $("tabsBar");
+        const addBtn = $("addTabBtn");
+        if (!bar || !addBtn) return;
+        Array.from(bar.querySelectorAll(".tab")).forEach((el) => el.remove());
+
+        state.tabs.forEach((t) => {
+          const el = document.createElement("button");
+          el.type = "button";
+          el.className = "tab" + (t.id === state.activeTabId ? " active" : "");
+          el.innerHTML = `<span>${escapeHtml(t.title)}</span>` + (state.tabs.length > 1 ? `<span class="x" data-close="${escapeHtml(t.id)}" title="Cerrar">&times;</span>` : "");
+          el.addEventListener("click", (e) => {
+            const closeId = e.target && e.target.getAttribute ? e.target.getAttribute("data-close") : null;
+            if (closeId) {
+              e.stopPropagation();
+              state.tabs = state.tabs.filter((x) => x.id !== closeId);
+              if (state.activeTabId === closeId) state.activeTabId = state.tabs[0].id;
+              saveState();
+              renderTabs();
+              syncEditorFromTab();
+              return;
+            }
+            state.activeTabId = t.id;
+            saveState();
+            renderTabs();
+            syncEditorFromTab();
+          });
+          bar.insertBefore(el, addBtn);
+        });
+      }
+
+      function updateLineNumbers() {
+        const editor = $("codeEditor");
+        const linesEl = $("lineNumbers");
+        if (!editor || !linesEl) return;
+        const count = editor.value.split("
+").length;
+        const arr = [];
+        for (let i = 1; i <= count; i += 1) arr.push(i);
+        linesEl.textContent = arr.join("
+");
+        linesEl.scrollTop = editor.scrollTop;
+      }
+
+      function syncEditorFromTab() {
+        const tab = getActiveTab();
+        $("codeEditor").value = tab ? tab.code : "";
+        updateLineNumbers();
+      }
+
+      function renderHub(filter = "") {
+        const q = String(filter || "").trim().toLowerCase();
+        const list = $("hubList");
+        list.innerHTML = "";
+        hubScripts
+          .filter((s) => !q || s.name.toLowerCase().includes(q) || s.author.toLowerCase().includes(q))
+          .forEach((s) => {
+            const item = document.createElement("div");
+            item.className = "hub-item";
+            item.innerHTML = `
+              <div>
+                <div class="hub-name">${escapeHtml(s.name)} <span class="badge">${escapeHtml(s.tag)}</span></div>
+                <div class="hub-sub">by ${escapeHtml(s.author)}</div>
+              </div>
+              <button type="button" class="load-btn">Cargar</button>
+            `;
+            item.querySelector(".load-btn").addEventListener("click", () => {
+              const tab = getActiveTab();
+              tab.code = s.code;
+              saveState();
+              syncEditorFromTab();
+              log(`Loaded "${s.name}" into editor. Tap Execute to send.`, "info");
+            });
+            list.appendChild(item);
+          });
+      }
+
+      function buildReceptorLua() {
+        const host = state.net.host;
+        const port = state.net.port;
+        const channel = state.net.channel;
+        if (state.net.proto === "ws") {
+          return `-- VOLT Roblox External Receptor (WebSocket)
+local endpoint = "ws://${host}:${port}/?channel=${channel}"
+local Socket = (WebSocket and WebSocket.connect) or (syn and syn.websocket and syn.websocket.connect)
+if not Socket then
+    warn("[VOLT] WebSocket.connect no disponible; usa HTTP POST en Network.")
+    return
+end
+local client = Socket(endpoint)
+client.OnMessage:Connect(function(msg)
+    local fn, err = loadstring(msg)
+    if fn then task.spawn(fn) else warn("[VOLT]:", err) end
+end)
+print("[VOLT] Injected & listening on " .. endpoint)`;
+        }
+        return `-- VOLT Roblox External Receptor (HTTP Loopback)
+local url = "http://${host}:${port}/poll?channel=${channel}"
+local req = (syn and syn.request) or (http and http.request) or http_request or request
+print("[VOLT] Injected -> listening on " .. url)
+task.spawn(function()
+    while task.wait(0.5) do
+        local ok, body = pcall(function()
+            if req then
+                local r = req({ Url = url, Method = "GET" })
+                return r and r.Body
+            end
+            return game:HttpGet(url)
+        end)
+        if ok and body and body ~= "" and body ~= "EMPTY" then
+            local fn, err = loadstring(body)
+            if fn then task.spawn(fn) else warn("[VOLT]:", err) end
+        end
+    end
+end)`;
+      }
+
+      function refreshNetworkInputs() {
+        $("netHost").value = state.net.host;
+        $("netPort").value = state.net.port;
+        $("netProto").value = state.net.proto;
+        $("netChannel").value = state.net.channel;
+        $("luaReceptorCode").textContent = buildReceptorLua();
+        syncStatusUI();
+      }
+
+      async function runInject() {
+        state.net = {
+          host: ($("netHost").value || "127.0.0.1").trim() || "127.0.0.1",
+          port: ($("netPort").value || "9000").trim() || "9000",
+          proto: $("netProto").value || "http",
+          channel: ($("netChannel").value || "volt-main").trim() || "volt-main"
+        };
+        saveState();
+        $("luaReceptorCode").textContent = buildReceptorLua();
+        injectedReady = true;
+
+        if (ws) {
+          try { ws.close(); } catch (_) {}
+          ws = null;
+        }
+
+        if (state.net.proto === "http") {
+          const pingUrl = `http://${state.net.host}:${state.net.port}/poll?channel=${encodeURIComponent(state.net.channel)}`;
+          log(`Injecting target ${state.net.host}:${state.net.port} (${state.net.channel})...`, "info");
+          try {
+            const res = await fetch(pingUrl, { method: "GET" });
+            bridgeOnline = res.ok;
+          } catch (_) {
+            bridgeOnline = false;
+          }
+          syncStatusUI();
+          if (bridgeOnline) {
+            log("Inject ready: bridge reachable and Lua receptor armed.", "ok");
+          } else {
+            log("Inject ready in standby: run receptor in Roblox & start bridge if needed. Tap Execute to send.", "warn");
+          }
+          return;
+        }
+
+        const wsUrl = `ws://${state.net.host}:${state.net.port}/?channel=${encodeURIComponent(state.net.channel)}`;
+        log(`Injecting WebSocket link to ${wsUrl}...`, "info");
+        try {
+          ws = new WebSocket(wsUrl);
+          ws.onopen = () => {
+            bridgeOnline = true;
+            syncStatusUI();
+            log("Inject ready: WebSocket connected.", "ok");
+          };
+          ws.onmessage = (ev) => log(`Bridge: ${ev.data}`, "info");
+          ws.onerror = () => {
+            bridgeOnline = false;
+            syncStatusUI();
+            log("Inject ready in standby: WebSocket not reachable yet.", "warn");
+          };
+          ws.onclose = () => {
+            bridgeOnline = false;
+            syncStatusUI();
+          };
+          syncStatusUI();
+        } catch (e) {
+          bridgeOnline = false;
+          syncStatusUI();
+          log(`Inject ready in standby (${e.message}).`, "warn");
+        }
+      }
+
+      async function executeScriptNow(scriptText) {
+        if (!scriptText || !scriptText.trim()) {
+          log("Nothing to execute: editor is empty.", "warn");
+          return;
+        }
+
+        if (!injectedReady) {
+          await runInject();
+        }
+
+        if (state.net.proto === "http") {
+          const execUrl = `http://${state.net.host}:${state.net.port}/exec`;
+          try {
+            const res = await fetch(execUrl, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ channel: state.net.channel, script: scriptText })
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            bridgeOnline = true;
+            syncStatusUI();
+            log(`Executed -> dispatched ${scriptText.length} chars to Roblox channel "${state.net.channel}".`, "ok");
+          } catch (e) {
+            bridgeOnline = false;
+            syncStatusUI();
+            log(`Execute queued/failed (${execUrl}): ${e.message}. Check bridge/LocalDevVPN.`, "err");
+          }
+          return;
+        }
+
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: "execute", channel: state.net.channel, script: scriptText }));
+          bridgeOnline = true;
+          syncStatusUI();
+          log(`Executed -> sent ${scriptText.length} chars over WebSocket.`, "ok");
+        } else {
+          log("Execute waiting for WebSocket bridge. Tap Inject or switch to HTTP POST.", "warn");
+        }
+      }
+
+      function switchView(viewName) {
+        document.querySelectorAll(".nav-btn").forEach((b) => {
+          b.classList.toggle("active", b.getAttribute("data-view") === viewName);
+        });
+        document.querySelectorAll(".view").forEach((v) => {
+          v.classList.toggle("active", v.id === `view-${viewName}`);
+        });
+        if (viewName === "receptor") {
+          $("luaReceptorCode").textContent = buildReceptorLua();
+        }
+      }
+
+      function bindEvents() {
+        document.querySelectorAll(".nav-btn").forEach((btn) => {
+          btn.addEventListener("click", () => switchView(btn.getAttribute("data-view")));
+        });
+
+        $("codeEditor").addEventListener("input", () => {
+          const tab = getActiveTab();
+          if (tab) {
+            tab.code = $("codeEditor").value;
+            saveState();
+          }
+          updateLineNumbers();
+        });
+        $("codeEditor").addEventListener("scroll", updateLineNumbers);
+
+        $("addTabBtn").addEventListener("click", () => {
+          const idx = state.tabs.length + 1;
+          const id = "t_" + Date.now();
+          state.tabs.push({ id, title: `Script ${idx}`, code: `-- Script ${idx}
+` });
+          state.activeTabId = id;
+          saveState();
+          renderTabs();
+          syncEditorFromTab();
+        });
+
+        $("clearConsoleBtn").addEventListener("click", () => {
+          $("consoleLogs").innerHTML = "";
+        });
+
+        $("cmdForm").addEventListener("submit", (e) => {
+          e.preventDefault();
+          const raw = ($("cmdInput").value || "").trim();
+          if (!raw) return;
+          $("cmdInput").value = "";
+          log(`> ${raw}`, "info");
+          const cmd = raw.toLowerCase();
+          if (cmd === "clear") $("consoleLogs").innerHTML = "";
+          else if (cmd === "inject") runInject();
+          else if (cmd === "status") log(`Injected=${injectedReady} | Online=${bridgeOnline} | ${state.net.host}:${state.net.port}`, "ok");
+          else if (cmd === "help") log("Commands: help, inject, status, clear", "info");
+          else log("Unknown command. Type 'help'.", "warn");
+        });
+
+        $("hubSearch").addEventListener("input", (e) => renderHub(e.target.value));
+        $("injectBtn").addEventListener("click", runInject);
+        $("netInjectBtn").addEventListener("click", runInject);
+        $("executeBtn").addEventListener("click", () => executeScriptNow($("codeEditor").value));
+
+        $("disconnectBtn").addEventListener("click", () => {
+          if (ws) { try { ws.close(); } catch (_) {} ws = null; }
+          injectedReady = false;
+          bridgeOnline = false;
+          syncStatusUI();
+          log("Link reset.", "warn");
+        });
+
+        $("execClipBtn").addEventListener("click", async () => {
+          try {
+            if (navigator.clipboard && navigator.clipboard.readText) {
+              const clip = await navigator.clipboard.readText();
+              if (!clip || !clip.trim()) return log("Clipboard is empty.", "warn");
+              await executeScriptNow(clip);
+            } else {
+              log("Clipboard API unavailable here. Paste into editor and tap Execute.", "warn");
+            }
+          } catch (_) {
+            log("Clipboard permission denied. Paste into editor and tap Execute.", "warn");
+          }
+        });
+
+        $("openFileBtn").addEventListener("click", () => $("fileInput").click());
+        $("fileInput").addEventListener("change", async (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          const content = await file.text();
+          const tab = getActiveTab();
+          tab.code = content;
+          tab.title = file.name.slice(0, 18);
+          saveState();
+          renderTabs();
+          syncEditorFromTab();
+          log(`Loaded "${file.name}" into editor. Tap Execute to send.`, "info");
+          e.target.value = "";
+        });
+
+        $("copyReceptorBtn").addEventListener("click", async () => {
+          const luaText = buildReceptorLua();
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              await navigator.clipboard.writeText(luaText);
+              log("Lua receptor copied.", "ok");
+              return;
+            }
+          } catch (_) {}
+          log("Select and copy the receptor from the box.", "warn");
+        });
+
+        $("loadReceptorToEditorBtn").addEventListener("click", () => {
+          const tab = getActiveTab();
+          tab.code = buildReceptorLua();
+          saveState();
+          syncEditorFromTab();
+          switchView("executor");
+          log("Lua receptor loaded into editor. Tap Execute to run it.", "info");
+        });
+      }
+
+      renderTabs();
+      syncEditorFromTab();
+      renderHub();
+      refreshNetworkInputs();
+      bindEvents();
+      log("VOLT External Executor initialized. Tap Inject to prepare, Execute to send.", "ok");
+    })();
+  </script>
+</body>
+</html>
+HTML_EOF
+            fi
+          fi
+
+          cat << 'EOF' > capacitor.config.json
+          {
+            "appId": "com.volt.externalui",
+            "appName": "VOLT External",
+            "webDir": "www",
+            "server": {
+              "cleartext": true,
+              "allowNavigation": ["127.0.0.1", "localhost", "10.7.0.1"]
+            }
+          }
+          EOF
+          npx cap add ios
+          npx cap sync ios
+      - name: Allow local HTTP loopback in Info.plist
+        script: |
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" ios/App/App/Info.plist || true
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" ios/App/App/Info.plist || true
+      - name: Build unsigned IPA
+        script: |
+          xcodebuild -workspace ios/App/App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -archivePath $CM_BUILD_DIR/VoltExternal.xcarchive \
+            archive CODE_SIGNING_ALLOWED=NO
+
+          mkdir -p $CM_BUILD_DIR/Payload
+          cp -r $CM_BUILD_DIR/VoltExternal.xcarchive/Products/Applications/App.app $CM_BUILD_DIR/Payload/
+          cd $CM_BUILD_DIR && zip -r VoltExternal.ipa Payload
+    artifacts:
+      - $CM_BUILD_DIR/VoltExternal.ipa
