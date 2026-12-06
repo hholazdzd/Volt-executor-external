@@ -32,6 +32,10 @@ workflows:
 
           npx cap add ios
           npx cap sync ios
+
+          sed -i '' "s/platform :ios, '13.0'/platform :ios, '15.0'/g" ios/App/Podfile || true
+          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = 13.0;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' ios/App/App.xcodeproj/project.pbxproj || true
+          cd ios/App && pod install
       - name: Allow local HTTP loopback in Info.plist
         script: |
           set -e
@@ -45,6 +49,7 @@ workflows:
             -configuration Release \
             -sdk iphoneos \
             -archivePath "$CM_BUILD_DIR/VoltExternal.xcarchive" \
+            IPHONEOS_DEPLOYMENT_TARGET=15.0 \
             archive CODE_SIGNING_ALLOWED=NO
 
           APP_PATH=$(find "$CM_BUILD_DIR/VoltExternal.xcarchive/Products/Applications" -maxdepth 1 -name "*.app" | head -n 1)
